@@ -1,6 +1,6 @@
 # AI Finance & Budgeting Assistant (DH399)
 >[!NOTE]
-**Disclaimer:** This project was built using Claude Opus (via Anthropic) and Gemma 4 12B QAT (local) as a term project for DH399 - AI Agents at Work and in Society at Wilfrid Laurier University. The main objective of this project was to learn how to leverage local hardware and open-source LLMs to build agentic AI workflows, it is intended for educational purposes.
+**Disclaimer:** This project was developed as a term project for DH399 (AI Agents at Work and in Society) at Wilfrid Laurier University. The concept, system design, local hardware setup, and model selection and configuration (Qwen3.5 9B) were my own work. Code was written with assistance from Claude Opus (Anthropic) and Gemma 4 12B QAT (run locally). The main goal was to learn how to use local hardware and open-weight LLMs to build agentic AI workflows. It is intended for educational purposes only.
 
 [![CI](https://github.com/grxam/dh399-ai-budgeting/actions/workflows/ci.yml/badge.svg)](https://github.com/grxam/dh399-ai-budgeting/actions/workflows/ci.yml)
 
