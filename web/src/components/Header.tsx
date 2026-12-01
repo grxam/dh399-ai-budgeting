@@ -6,6 +6,7 @@ import { categoryMeta } from "../categories";
 import { money, monthLabel, monthName } from "../format";
 import { recentMonths, useApi, useMonth } from "../hooks";
 import { Sheet } from "./ui";
+import logoMark from "../assets/logo-mark.png";
 
 const SEEN_KEY = "stashflow.seenNotifications";
 
@@ -61,7 +62,12 @@ export function Header({ title, showMonth = true }: { title: string; showMonth?:
   return (
     <header className="header">
       <div className="brand-row">
-        <span className="brand">stashflow</span>
+        <span className="brand">
+          <img src={logoMark} alt="" className="brand-mark" />
+          <span className="brand-word">
+            stash<span className="brand-flow">flow</span>
+          </span>
+        </span>
         <div className="header-actions">
           <Link to="/ask" className="icon-button" aria-label="Ask stashflow a question">
             <MessageCircle size={22} strokeWidth={1.6} />
