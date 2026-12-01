@@ -119,23 +119,33 @@ export default function Goals() {
 
 function GoalSheet({ goal, onClose, onChanged }: { goal: GoalStatus | null; onClose: () => void; onChanged: () => void }) {
   const [amount, setAmount] = useState("");
+  const [mode, setMode] = useState<"add" | "take">("add");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
   const close = () => {
     setAmount("");
+    setMode("add");
     setError(undefined);
     onClose();
   };
 
   if (!goal) return null;
 
-  const add = async (value: number) => {
+  // A finished goal can only have money taken out; an empty one only added.
+  const canAdd = goal.state !== "done";
+  const canTake = goal.saved_amount > 0;
+  const taking = mode === "take" ? canTake : !canAdd;
+
+  const submit = async (value: number) => {
     if (!(value > 0)) return setError("Enter an amount above zero.");
+    if (taking && value > goal.saved_amount) return setError(`You can take out at most ${money(goal.saved_amount, true)}.`);
     setBusy(true);
     try {
-      await api.contribute(goal.id, value);
+      if (taking) await api.withdraw(goal.id, value);
+      else await api.contribute(goal.id, value);
       setAmount("");
+      setMode("add");
       onChanged();
     } catch (e) {
       setError((e as Error).message);
@@ -167,29 +177,57 @@ function GoalSheet({ goal, onClose, onChanged }: { goal: GoalStatus | null; onCl
           {goal.monthly_needed && goal.state !== "overdue" ? ` · about ${money(goal.monthly_needed)} a month` : ""}
         </p>
       )}
-      {goal.state !== "done" && (
+      {(canAdd || canTake) && (
         <form
           className="form"
           onSubmit={(e) => {
             e.preventDefault();
-            add(Number(amount));
+            submit(Number(amount));
           }}
         >
-          <span className="field-label">Add money</span>
+          {canAdd && canTake ? (
+            <div className="kind-toggle" role="radiogroup" aria-label="Add or take out">
+              {(["add", "take"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === m}
+                  className={mode === m ? "on" : ""}
+                  onClick={() => {
+                    setMode(m);
+                    setError(undefined);
+                  }}
+                >
+                  {m === "add" ? "Add money" : "Take out"}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="field-label">{taking ? "Take money out" : "Add money"}</span>
+          )}
           <div className="chip-row">
             {[25, 50, 100].map((v) => (
-              <button key={v} type="button" className="chip" disabled={busy} onClick={() => add(v)}>
-                +{money(v)}
+              <button key={v} type="button" className="chip" disabled={busy || (taking && v > goal.saved_amount)} onClick={() => submit(v)}>
+                {taking ? "−" : "+"}
+                {money(v)}
               </button>
             ))}
           </div>
           <span className="money-input">
             <span>$</span>
-            <input inputMode="decimal" placeholder="Other amount" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount to add" />
+            <input
+              inputMode="decimal"
+              placeholder="Other amount"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              aria-label={taking ? "Amount to take out" : "Amount to add"}
+            />
           </span>
+          {taking && <p className="muted small">Money taken out shows as income in your activity.</p>}
           {error && <p className="error-text">{error}</p>}
           <button className="primary-button" disabled={busy || !amount}>
-            {busy ? "Saving…" : "Add to goal"}
+            {busy ? "Saving…" : taking ? "Take out of goal" : "Add to goal"}
           </button>
         </form>
       )}

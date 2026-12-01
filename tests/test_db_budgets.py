@@ -90,6 +90,40 @@ def test_new_contribution_lists_above_same_day_receipts(db: Database):
 
     assert db.list_activity(limit=1)[0]["source"] == "goal"
 
+def test_withdrawal_shows_as_income(db: Database):
+    """Taking money out of a goal lowers it and lists as income from the goal."""
+    goal_id = db.add_goal(Goal(name="Holiday", target_amount=1000.0, saved_amount=200.0))
+    db.withdraw_from_goal(goal_id, 75.0, on=date(2026, 12, 1))
+
+    assert db.list_goals()[0]["saved_amount"] == 125.0
+    item = db.list_activity()[0]
+    assert (item["source"], item["kind"], item["category"]) == ("goal", "income", "savings")
+    assert item["amount"] == 75.0
+    assert item["title"] == "Holiday"
+    assert db.list_activity(kind="income")[0]["source"] == "goal"
+    assert db.list_activity(min_amount=70)[0]["amount"] == 75.0
+    assert db.spending_by_category_for_month("2026-12") == {}
+
+def test_withdrawal_limits(db: Database):
+    """A withdrawal must be positive, no more than saved, and from a real goal."""
+    goal_id = db.add_goal(Goal(name="Holiday", target_amount=1000.0, saved_amount=50.0))
+    with pytest.raises(ValueError, match="at most 50.00"):
+        db.withdraw_from_goal(goal_id, 60.0)
+    with pytest.raises(ValueError, match="greater than zero"):
+        db.withdraw_from_goal(goal_id, 0)
+    with pytest.raises(ValueError, match="does not exist"):
+        db.withdraw_from_goal(999, 10.0)
+    db.withdraw_from_goal(goal_id, 50.0)
+    assert db.list_goals()[0]["saved_amount"] == 0.0
+
+def test_undo_withdrawal_puts_money_back(db: Database):
+    """Undoing a withdrawal returns the amount to the goal."""
+    goal_id = db.add_goal(Goal(name="Holiday", target_amount=1000.0, saved_amount=200.0))
+    withdrawal_id = db.withdraw_from_goal(goal_id, 75.0)
+    assert db.delete_goal_contribution(withdrawal_id) is True
+    assert db.list_goals()[0]["saved_amount"] == 200.0
+    assert db.list_activity() == []
+
 def test_undo_contribution(db: Database):
     """Undoing a top-up removes it and takes the amount back off the goal."""
     goal_id = db.add_goal(Goal(name="Holiday", target_amount=1000.0, saved_amount=10.0))

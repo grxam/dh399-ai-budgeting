@@ -274,11 +274,22 @@ def contribute_to_goal(goal_id: int, goal_data: GoalContribute, db: Database = D
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Error contributing to goal: {str(e)}")
 
+@app.post("/api/goals/{goal_id}/withdraw")
+def withdraw_from_goal(goal_id: int, goal_data: GoalContribute, db: Database = Depends(get_db)):
+    """Take money out of a goal; it shows in activity as income."""
+    try:
+        withdrawal_id = db.withdraw_from_goal(goal_id, goal_data.amount)
+    except ValueError as e:
+        if "does not exist" in str(e).lower():
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    return {"status": "success", "id": withdrawal_id}
+
 @app.delete("/api/goal-contributions/{contribution_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_goal_contribution(contribution_id: int, db: Database = Depends(get_db)):
-    """Undo a goal top-up; the goal's saved amount goes back down."""
+    """Undo a goal top-up or withdrawal; the goal's saved amount is put back."""
     if not db.delete_goal_contribution(contribution_id):
-        raise HTTPException(status_code=404, detail="Top-up not found")
+        raise HTTPException(status_code=404, detail="Goal entry not found")
     return None
 
 @app.delete("/api/goals/{goal_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -209,9 +209,40 @@ class Database:
             )
         return cursor.lastrowid
 
+    def withdraw_from_goal(self, goal_id: int, amount: float, on: date | None = None) -> int:
+        """Take amount out of a goal's savings and log it (as a negative
+        contribution), so it shows in activity as money coming back in.
+
+        Return the withdrawal's ID. Raise ValueError if the goal doesn't
+        exist, amount <= 0, or amount is more than the goal has saved.
+        """
+        if amount <= 0:
+            raise ValueError("Amount must be greater than zero")
+
+        row = self.conn.execute(
+            "SELECT name, saved_amount FROM goals WHERE id = ?", (goal_id,)
+        ).fetchone()
+        if not row:
+            raise ValueError(f"Goal with ID {goal_id} does not exist")
+        if amount > row["saved_amount"] + 1e-9:
+            raise ValueError(f"You can take out at most {row['saved_amount']:.2f}")
+
+        with self.conn:
+            self.conn.execute(
+                "UPDATE goals SET saved_amount = MAX(saved_amount - ?, 0) WHERE id = ?",
+                (amount, goal_id),
+            )
+            cursor = self.conn.execute(
+                "INSERT INTO goal_contributions (goal_id, goal_name, amount, contributed_on, created_at) "
+                "VALUES (?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'))",
+                (goal_id, row["name"], -amount, (on or date.today()).isoformat()),
+            )
+        return cursor.lastrowid
+
     def delete_goal_contribution(self, contribution_id: int) -> bool:
-        """Undo a goal top-up: remove it and take the amount back off the goal
-        (never below zero) if the goal still exists. Return False if it didn't exist."""
+        """Undo a goal top-up or withdrawal: remove it and reverse its effect on
+        the goal (never below zero) if the goal still exists. Return False if it
+        didn't exist."""
         row = self.conn.execute(
             "SELECT goal_id, amount FROM goal_contributions WHERE id = ?", (contribution_id,)
         ).fetchone()
@@ -341,8 +372,9 @@ class Database:
 
         Each row has source ("receipt", "manual" or "goal"), id, kind
         ("expense", "income" or "savings"), title, category, amount (always
-        positive) and date. Goal top-ups have category "savings"; they are
-        money set aside, not spending, so budgets never count them.
+        positive) and date. Goal rows have category "savings": a top-up is
+        kind "savings" (money set aside, not spending, so budgets never count
+        it) and a withdrawal is kind "income" (money back to spend).
 
         q searches the store or description and, for receipts, the line
         items (case-insensitive). The other arguments filter exactly; all
@@ -358,8 +390,11 @@ class Database:
             "SELECT 'manual' AS source, id, kind, description AS title, category, "
             "amount, txn_date AS date, created_at, NULL AS items_text FROM transactions "
             "UNION ALL "
-            "SELECT 'goal' AS source, id, 'savings' AS kind, goal_name AS title, 'savings' AS category, "
-            "amount, contributed_on AS date, created_at, NULL AS items_text FROM goal_contributions"
+            "SELECT 'goal' AS source, id, "
+            "CASE WHEN amount < 0 THEN 'income' ELSE 'savings' END AS kind, "
+            "goal_name AS title, 'savings' AS category, "
+            "ABS(amount) AS amount, contributed_on AS date, created_at, NULL AS items_text "
+            "FROM goal_contributions"
             ")"
         )
         where: list[str] = []

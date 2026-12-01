@@ -286,7 +286,9 @@ function DetailSheet({ item, onClose, onChanged }: { item: ActivityItem | null; 
   const remove = async () => {
     const question =
       item.source === "goal"
-        ? `Undo this top-up? ${money(item.amount, true)} will come off “${item.title}”.`
+        ? item.kind === "income"
+          ? `Undo this withdrawal? ${money(item.amount, true)} will go back into “${item.title}”.`
+          : `Undo this top-up? ${money(item.amount, true)} will come off “${item.title}”.`
         : `Delete this ${item.source === "receipt" ? "receipt and its items" : item.kind}? This can't be undone.`;
     if (!confirm(question)) return;
     try {
@@ -300,7 +302,7 @@ function DetailSheet({ item, onClose, onChanged }: { item: ActivityItem | null; 
     }
   };
 
-  if (editing && item.kind !== "savings") {
+  if (editing && item.source !== "goal" && item.kind !== "savings") {
     const kind = item.kind;
     return (
       <Sheet open onClose={onClose} title={item.source === "receipt" ? "Edit receipt" : `Edit ${item.kind}`}>
@@ -345,7 +347,7 @@ function DetailSheet({ item, onClose, onChanged }: { item: ActivityItem | null; 
         <dt>Date</dt>
         <dd>{item.date ? parseDate(item.date).toLocaleDateString("en-US", { weekday: "short", month: "long", day: "numeric", year: "numeric" }) : "Not on the receipt"}</dd>
         <dt>Added by</dt>
-        <dd>{item.source === "receipt" ? "Scanned receipt" : item.source === "goal" ? "Added to a goal" : "Entered by hand"}</dd>
+        <dd>{item.source === "receipt" ? "Scanned receipt" : item.source === "goal" ? (item.kind === "income" ? "Taken out of a goal" : "Added to a goal") : "Entered by hand"}</dd>
       </dl>
       {error && <p className="error-text">{error}</p>}
       {item.source === "goal" ? (
@@ -358,7 +360,7 @@ function DetailSheet({ item, onClose, onChanged }: { item: ActivityItem | null; 
         </button>
       )}
       <button className="danger-link" onClick={remove}>
-        {item.source === "goal" ? "Undo top-up" : "Delete"}
+        {item.source === "goal" ? (item.kind === "income" ? "Undo withdrawal" : "Undo top-up") : "Delete"}
       </button>
     </Sheet>
   );

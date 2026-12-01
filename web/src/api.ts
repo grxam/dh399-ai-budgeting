@@ -173,6 +173,8 @@ export const api = {
   addGoal: (goal: NewGoal) => request<{ id: number }>("/goals", json("POST", goal)),
   contribute: (id: number, amount: number) =>
     request<void>(`/goals/${id}/contribute`, json("POST", { amount })),
+  withdraw: (id: number, amount: number) =>
+    request<void>(`/goals/${id}/withdraw`, json("POST", { amount })),
   deleteGoal: (id: number) => request<void>(`/goals/${id}`, { method: "DELETE" }),
   deleteContribution: (id: number) => request<void>(`/goal-contributions/${id}`, { method: "DELETE" }),
 
