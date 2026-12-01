@@ -1,5 +1,11 @@
 import {
   ArrowUpDown,
+  Award,
+  Gift,
+  KeyRound,
+  Landmark,
+  RotateCcw,
+  Wallet,
   Bus,
   Clapperboard,
   Coffee,
@@ -37,13 +43,24 @@ export const CATEGORY_META: Record<string, CategoryMeta> = {
   other: { label: "Other", Icon: Ellipsis, tint: "grey" },
 };
 
-const INCOME: CategoryMeta = { label: "Income", Icon: ArrowUpDown, tint: "green" };
+// Where money comes from. "income" is the catch-all, and what income saved
+// before these categories existed has.
+export const INCOME_META: Record<string, CategoryMeta> = {
+  salary: { label: "Payday", Icon: Wallet, tint: "green" },
+  loan: { label: "Loan", Icon: Landmark, tint: "beige" },
+  grant: { label: "Grant", Icon: Award, tint: "green" },
+  rental: { label: "Rental income", Icon: KeyRound, tint: "beige" },
+  gift: { label: "Gift", Icon: Gift, tint: "green" },
+  refund: { label: "Refund", Icon: RotateCcw, tint: "grey" },
+  income: { label: "Other income", Icon: ArrowUpDown, tint: "grey" },
+};
+
 const SAVINGS: CategoryMeta = { label: "Savings goal", Icon: PiggyBank, tint: "green" };
 
 export const EXPENSE_CATEGORIES = Object.keys(CATEGORY_META);
+export const INCOME_CATEGORIES = Object.keys(INCOME_META);
 
 export function categoryMeta(key: string): CategoryMeta {
-  if (key === "income") return INCOME;
   if (key === "savings") return SAVINGS;
-  return CATEGORY_META[key] ?? CATEGORY_META.other;
+  return INCOME_META[key] ?? CATEGORY_META[key] ?? CATEGORY_META.other;
 }

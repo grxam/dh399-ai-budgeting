@@ -9,6 +9,10 @@ CATEGORIES = [
     "education", "other"
 ]
 
+# Where money comes from. "income" is the catch-all ("Other income") and is
+# what income saved before these categories existed has.
+INCOME_CATEGORIES = ["salary", "loan", "grant", "rental", "gift", "refund", "income"]
+
 class LineItem(BaseModel):
     """Represents an individual line item on a receipt."""
     description: str
@@ -113,7 +117,8 @@ class Transaction(BaseModel):
     """A manually entered expense or income (anything not scanned from a receipt).
 
     Expenses need a known category and count toward spending and budgets.
-    Income is always stored with the category "income".
+    Income uses one of INCOME_CATEGORIES; a missing or unknown one becomes
+    "income" (other income).
     """
     kind: Literal["expense", "income"]
     amount: float = Field(..., gt=0)
@@ -123,10 +128,11 @@ class Transaction(BaseModel):
 
     @model_validator(mode="after")
     def check_category(self) -> "Transaction":
-        if self.kind == "income":
-            self.category = "income"
-            return self
         self.category = self.category.lower().strip()
+        if self.kind == "income":
+            if self.category not in INCOME_CATEGORIES:
+                self.category = "income"
+            return self
         if self.category not in CATEGORIES:
             raise ValueError(
                 f"Unknown category: {self.category!r}. Choose from {', '.join(CATEGORIES)}"

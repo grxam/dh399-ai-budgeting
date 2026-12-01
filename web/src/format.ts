@@ -45,6 +45,16 @@ export function shortRange(start: string, end: string): string {
   return `${month} ${s.getDate()} – ${e.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
 }
 
+/** "Oct 1 – Dec 1, 2026", with both years shown when they differ. */
+export function longRange(start: string, end: string): string {
+  const s = parseDate(start);
+  const e = parseDate(end);
+  const sameYear = s.getFullYear() === e.getFullYear();
+  const from = s.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
+  const to = e.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return `${from} – ${to}`;
+}
+
 export function monthName(month: string): string {
   const [y, m] = month.split("-").map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long" });

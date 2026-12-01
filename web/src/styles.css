@@ -110,10 +110,11 @@ a { color: inherit; text-decoration: none; }
 .hero-faint { color: rgba(255, 255, 255, 0.72); font-size: 15px; }
 .hero-change { display: inline-flex; align-items: center; gap: 2px; color: var(--lime); font-size: 18px; font-weight: 500; padding-bottom: 8px; }
 .hero-change.up { color: #f2c9a8; }
-.hero-stats { display: flex; justify-content: space-between; margin-top: 18px; }
+.hero-stats { display: flex; justify-content: space-between; gap: 12px; margin-top: 18px; }
 .hero-stats div { display: flex; flex-direction: column; gap: 4px; }
 .hero-stats .right { text-align: right; }
-.hero-stats strong { font-size: 25px; font-weight: 600; }
+/* Shrinks on narrow phones so two large totals (+$92,049.66) never run together. */
+.hero-stats strong { font-size: clamp(18px, 5.6vw, 25px); font-weight: 600; white-space: nowrap; }
 .hero-stats span { color: rgba(255, 255, 255, 0.72); font-size: 15px; }
 .hero-button {
   align-self: flex-start; margin-top: 8px; background: var(--lime); color: var(--dark);
@@ -246,9 +247,27 @@ a { color: inherit; text-decoration: none; }
 /* --- insights ------------------------------------------------------------------ */
 .bars { display: flex; align-items: flex-end; gap: 12px; height: 160px; margin: 24px 0 6px; }
 .bar-col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 10px; }
-.bar { width: 100%; border-radius: 9px; background: rgba(255, 255, 255, 0.16); min-height: 10px; transition: height 0.4s ease; }
+.bar { display: block; width: 100%; border-radius: 9px; background: rgba(255, 255, 255, 0.16); min-height: 10px; transition: height 0.4s ease, background 0.15s; }
 .bar-today { background: var(--lime); }
-.bar-col span { font-size: 15px; color: rgba(255, 255, 255, 0.75); }
+.bar-label { font-size: 15px; color: rgba(255, 255, 255, 0.75); display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
+.bar-label small { font-size: 11px; color: rgba(255, 255, 255, 0.55); }
+/* Bars are buttons: tap one to open its month or day. */
+button.bar-col { border-radius: 10px; }
+button.bar-col:not(:disabled):hover .bar { background: rgba(255, 255, 255, 0.32); }
+button.bar-col:not(:disabled):hover .bar-today { background: #e4f0b8; }
+button.bar-col:disabled { opacity: 1; }
+button.bar-col:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
+.bar-selected .bar { background: #fff; }
+.bar-selected .bar-label { color: #fff; font-weight: 600; }
+/* With too many bars to fit, the chart scrolls sideways (newest on the right). */
+.bars-scroll { margin: 24px 0 6px; }
+.bars-scroll .bars { margin: 0; }
+.bars-scroll.scrolls {
+  overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  margin-left: -22px; margin-right: -22px; padding: 0 22px;
+  mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+}
+.bars-scroll.scrolls::-webkit-scrollbar { display: none; }
 .stacked { display: flex; height: 13px; border-radius: 999px; overflow: hidden; background: var(--line); }
 .stacked span { height: 100%; }
 .legend { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 18px; }
@@ -367,6 +386,23 @@ a { color: inherit; text-decoration: none; }
   position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px;
   background: var(--dark); color: #fff; font-size: 12px; font-weight: 600; display: grid; place-items: center;
 }
+/* --- insights: period breakdown ------------------------------------------------- */
+.segmented.period-tabs { grid-template-columns: repeat(5, 1fr); }
+.segmented.period-tabs button { padding: 10px 2px; font-size: 15px; }
+.bars-tight { gap: 5px; }
+.bars-tight .bar { border-radius: 6px; }
+.bars-tight .bar-label { font-size: 13px; }
+.chip-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
+.breakdown-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.breakdown-row {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px 14px;
+  background: #fff; border-radius: 18px; padding: 12px 14px;
+}
+.breakdown-amount { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.breakdown-amount strong { font-size: 18px; font-weight: 600; }
+.breakdown-amount span { color: var(--muted); font-size: 14px; }
+.share { grid-column: 1 / -1; height: 6px; border-radius: 999px; background: var(--tint-grey); overflow: hidden; }
+.share span { display: block; height: 100%; border-radius: inherit; background: var(--fill); }
 .active-filters { display: flex; flex-wrap: wrap; gap: 8px; }
 .active-filters .chip { padding: 7px 12px; font-size: 14px; }
 .segmented.scope button { padding: 9px; font-size: 15px; }

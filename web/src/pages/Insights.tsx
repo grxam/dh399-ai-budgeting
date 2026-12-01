@@ -3,22 +3,79 @@ import { Link } from "react-router-dom";
 import { ArrowDown, ArrowUp, ArrowUpRight, MessageCircle, RefreshCw, Sparkles } from "lucide-react";
 import { api, type Insights as InsightsData } from "../api";
 import { categoryMeta } from "../categories";
-import { money, monthName, parseDate, shortRange } from "../format";
+import { money, monthName, parseDate, shortRange, todayIso } from "../format";
 import { useApi, useMonth } from "../hooks";
 import { Header } from "../components/Header";
-import { Empty, LoadState, SectionHead } from "../components/ui";
+import { ActivityRow, BarChart, Empty, LoadState, SectionHead, Sheet, type BarItem } from "../components/ui";
+import { PeriodBreakdown, type RangeKey } from "../components/PeriodBreakdown";
 
 // Shades for "Where it went", darkest for the biggest category.
 const SHADES = ["#55623f", "#97a77c", "#b9c79f", "#cbbcaa", "#dcded3"];
 
+type View = "month" | RangeKey;
+
+const VIEWS: { key: View; label: string }[] = [
+  { key: "month", label: "Month" },
+  { key: "3m", label: "3M" },
+  { key: "6m", label: "6M" },
+  { key: "1y", label: "1Y" },
+  { key: "custom", label: "Custom" },
+];
+
+const VIEW_KEY = "stashflow.insightsView";
+
 export default function Insights() {
+  const { setMonth } = useMonth();
+  const [view, setView] = useState<View>(() => {
+    try {
+      const saved = sessionStorage.getItem(VIEW_KEY);
+      return VIEWS.some((v) => v.key === saved) ? (saved as View) : "month";
+    } catch {
+      return "month";
+    }
+  });
+  const choose = (v: View) => {
+    setView(v);
+    try {
+      sessionStorage.setItem(VIEW_KEY, v);
+    } catch {
+      // storage unavailable; the choice just won't survive a reload
+    }
+  };
+
+  return (
+    <main className="page">
+      <Header title="Insights" showMonth={view === "month"} />
+      <div className="segmented period-tabs" role="tablist" aria-label="Time period">
+        {VIEWS.map((v) => (
+          <button key={v.key} role="tab" aria-selected={view === v.key} className={view === v.key ? "on" : ""} onClick={() => choose(v.key)}>
+            {v.label}
+          </button>
+        ))}
+      </div>
+      {view === "month" ? (
+        <MonthInsights />
+      ) : (
+        <PeriodBreakdown
+          range={view}
+          onPickMonth={(m) => {
+            setMonth(m);
+            choose("month");
+            window.scrollTo({ top: 0 });
+          }}
+        />
+      )}
+    </main>
+  );
+}
+
+function MonthInsights() {
   const { month } = useMonth();
   const insights = useApi(() => api.insights(month), [month]);
   const d = insights.data;
 
   return (
-    <main className="page">
-      <Header title="Insights" />
+    <>
       {!d ? (
         <LoadState loading={insights.loading} error={insights.error} onRetry={insights.reload} />
       ) : (
@@ -33,14 +90,28 @@ export default function Insights() {
           <TipCard data={d} />
         </>
       )}
-    </main>
+    </>
   );
 }
 
 function SpendCard({ data }: { data: InsightsData }) {
-  const max = Math.max(...data.daily.map((d) => d.amount), 1);
+  const [day, setDay] = useState<string | null>(null);
   const down = data.change_pct !== null && data.change_pct <= 0;
+  const today = todayIso();
+  const bars: BarItem[] = data.days.map((d) => {
+    const date = parseDate(d.date);
+    const name = date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+    return {
+      key: d.date,
+      label: String(date.getDate()),
+      sub: date.toLocaleDateString("en-US", { weekday: "narrow" }),
+      value: d.amount,
+      title: `${name}: ${money(d.amount, true)} spent. See what was spent`,
+      highlight: d.date === today,
+    };
+  });
   return (
+    <>
     <section className="hero">
       <div className="hero-top">
         <p className="hero-label">Spent this month</p>
@@ -61,23 +132,62 @@ function SpendCard({ data }: { data: InsightsData }) {
           : "Nothing recorded last month to compare with"}
       </p>
 
-      <div className="bars" role="img" aria-label={`Spending over the last 7 days, ${money(data.last_7_days_total)} total`}>
-        {data.daily.map((day, i) => (
-          <div key={day.date} className="bar-col">
-            <div
-              className={`bar ${i === data.daily.length - 1 ? "bar-today" : ""}`}
-              style={{ height: `${Math.max(8, (day.amount / max) * 100)}%` }}
-              title={`${day.date}: ${money(day.amount, true)}`}
-            />
-            <span>{parseDate(day.date).getDate()}</span>
-          </div>
-        ))}
-      </div>
+      <BarChart
+        items={bars}
+        onPick={setDay}
+        selected={day}
+        fit={7}
+        capOutliers
+        label={`Spending per day in ${monthName(data.month)}. Choose a day to see what was spent`}
+      />
+      <p className="hero-faint small">Tap a day to see what you spent{bars.length > 7 ? " · swipe for earlier days" : ""}</p>
       <div className="hero-top">
         <span className="hero-faint">Last 7 days</span>
         <span className="hero-accent">{money(data.last_7_days_total)} total</span>
       </div>
     </section>
+    {/* Outside the card, so the sheet doesn't inherit its white text. */}
+    <DaySheet day={day} onClose={() => setDay(null)} />
+    </>
+  );
+}
+
+/** Everything recorded on one day, with that day's spending total. */
+function DaySheet({ day, onClose }: { day: string | null; onClose: () => void }) {
+  const activity = useApi(
+    () => (day ? api.activity({ start: day, end: day, limit: 200 }) : Promise.resolve({ items: [] })),
+    [day],
+  );
+  if (!day) return null;
+  const items = activity.data?.items;
+  const spent = items?.filter((i) => i.kind === "expense").reduce((s, i) => s + i.amount, 0) ?? 0;
+  const title = parseDate(day).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+
+  return (
+    <Sheet open onClose={onClose} title={title}>
+      {!items || activity.loading ? (
+        <LoadState loading={activity.loading} error={activity.error} onRetry={activity.reload} />
+      ) : items.length === 0 ? (
+        <p className="muted">Nothing recorded on this day.</p>
+      ) : (
+        <>
+          <p className="muted">
+            {(() => {
+              const count = items.filter((i) => i.kind === "expense").length;
+              return count ? `${money(spent, true)} spent across ${count} ${count === 1 ? "purchase" : "purchases"}` : "No spending on this day";
+            })()}
+          </p>
+          <div className="activity-list">
+            {items.map((item) => (
+              <ActivityRow key={`${item.source}-${item.id}`} item={item} />
+            ))}
+          </div>
+        </>
+      )}
+      <Link to="/activity" className="link center">
+        Open Activity to edit
+      </Link>
+    </Sheet>
   );
 }
 

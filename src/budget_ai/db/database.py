@@ -367,6 +367,8 @@ class Database:
         kind: str | None = None,
         min_amount: float | None = None,
         max_amount: float | None = None,
+        start: date | None = None,
+        end: date | None = None,
     ) -> list[dict]:
         """Receipts, manual transactions and goal top-ups together, newest first.
 
@@ -377,8 +379,8 @@ class Database:
         it) and a withdrawal is kind "income" (money back to spend).
 
         q searches the store or description and, for receipts, the line
-        items (case-insensitive). The other arguments filter exactly; all
-        given filters must match.
+        items (case-insensitive). start and end (inclusive) limit the dates.
+        The other arguments filter exactly; all given filters must match.
         """
         query = (
             "SELECT source, id, kind, title, category, amount, date FROM ("
@@ -420,6 +422,12 @@ class Database:
         if max_amount is not None:
             where.append("amount <= ?")
             params.append(max_amount)
+        if start is not None:
+            where.append("date >= ?")
+            params.append(start.isoformat())
+        if end is not None:
+            where.append("date <= ?")
+            params.append(end.isoformat())
         if where:
             query += " WHERE " + " AND ".join(where)
         # Same-day rows: most recently saved first; older rows without a
@@ -430,6 +438,29 @@ class Database:
         )
         params.extend([limit, offset])
         return [dict(row) for row in self.conn.execute(query, params).fetchall()]
+
+    def money_flows(self, start: date, end: date) -> list[dict]:
+        """Totals from start to end (inclusive) per month, kind and category.
+
+        Each row has month (YYYY-MM), kind ("expense", "income" or "savings"),
+        category, amount (positive) and count. Expenses are receipts plus
+        manual expenses; income is manual income plus money taken out of
+        goals (category "savings"); "savings" is money put into goals.
+        """
+        rows = self.conn.execute(
+            "SELECT substr(d, 1, 7) AS month, kind, category, "
+            "ROUND(SUM(amount), 2) AS amount, COUNT(*) AS count FROM ("
+            "SELECT purchase_date AS d, 'expense' AS kind, category, total AS amount FROM receipts "
+            "UNION ALL "
+            "SELECT txn_date AS d, kind, category, amount FROM transactions "
+            "UNION ALL "
+            "SELECT contributed_on AS d, "
+            "CASE WHEN amount < 0 THEN 'income' ELSE 'savings' END AS kind, "
+            "'savings' AS category, ABS(amount) AS amount FROM goal_contributions"
+            ") WHERE d BETWEEN ? AND ? GROUP BY month, kind, category ORDER BY month",
+            (start.isoformat(), end.isoformat()),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def spending_between(self, start: date, end: date) -> float:
         """Total spent from start to end, both inclusive."""

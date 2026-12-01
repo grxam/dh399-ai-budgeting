@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { NewTransaction } from "../api";
-import { EXPENSE_CATEGORIES } from "../categories";
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from "../categories";
 import { todayIso } from "../format";
 import { CategoryPicker } from "./ui";
 
@@ -27,8 +27,12 @@ export function TransactionForm({
   const [kind, setKind] = useState<"expense" | "income">(initial.kind ?? "expense");
   const [amount, setAmount] = useState(initial.amount !== undefined ? String(initial.amount) : "");
   const [description, setDescription] = useState(initial.description ?? "");
+  // Each kind remembers its own category, so switching back and forth keeps both.
   const [category, setCategory] = useState(
-    initial.category && initial.category !== "income" ? initial.category : "groceries",
+    initial.kind !== "income" && initial.category && EXPENSE_CATEGORIES.includes(initial.category) ? initial.category : "groceries",
+  );
+  const [incomeCategory, setIncomeCategory] = useState(
+    initial.kind === "income" && initial.category && INCOME_CATEGORIES.includes(initial.category) ? initial.category : "salary",
   );
   const [date, setDate] = useState(initial.date || todayIso());
   const [error, setError] = useState<string>();
@@ -44,7 +48,7 @@ export function TransactionForm({
       await onSubmit({
         kind,
         amount: value,
-        category: kind === "expense" ? category : undefined,
+        category: kind === "expense" ? category : incomeCategory,
         description: description.trim() || null,
         txn_date: date,
       });
@@ -78,11 +82,11 @@ export function TransactionForm({
           maxLength={200}
         />
       </label>
-      {kind === "expense" && (
-        <>
-          <span className="field-label">Category</span>
-          <CategoryPicker value={category} onChange={setCategory} options={EXPENSE_CATEGORIES} />
-        </>
+      <span className="field-label">{kind === "expense" ? "Category" : "Where it came from"}</span>
+      {kind === "expense" ? (
+        <CategoryPicker value={category} onChange={setCategory} options={EXPENSE_CATEGORIES} />
+      ) : (
+        <CategoryPicker value={incomeCategory} onChange={setIncomeCategory} options={INCOME_CATEGORIES} />
       )}
       <label className="field">
         <span className="field-label">Date</span>

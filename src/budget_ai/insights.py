@@ -50,6 +50,13 @@ def spending_insights(
         day = week_start + timedelta(days=offset)
         daily.append({"date": day.isoformat(), "amount": per_day.get(day.isoformat(), 0.0)})
 
+    # Every day of the period, so the app can chart the whole month.
+    month_per_day = db.daily_spending(first, end)
+    days_in_period = [
+        {"date": d.isoformat(), "amount": month_per_day.get(d.isoformat(), 0.0)}
+        for d in (first + timedelta(days=i) for i in range(days))
+    ]
+
     by_category = sorted(
         db.spending_by_category_for_month(month).items(), key=lambda kv: kv[1], reverse=True
     )
@@ -66,8 +73,102 @@ def spending_insights(
         "change_pct": change_pct,
         "difference": round(prev_spent - spent, 2),
         "daily": daily,
+        "days": days_in_period,
         "last_7_days_total": round(sum(d["amount"] for d in daily), 2),
         "by_category": [{"category": c, "amount": a} for c, a in by_category],
+    }
+
+
+def _months_between(start: date, end: date) -> list[str]:
+    """Every YYYY-MM from start's month to end's month, in order."""
+    months, year, mon = [], start.year, start.month
+    while (year, mon) <= (end.year, end.month):
+        months.append(f"{year:04d}-{mon:02d}")
+        year, mon = (year + 1, 1) if mon == 12 else (year, mon + 1)
+    return months
+
+
+def _totals(rows: list[dict], kind: str) -> float:
+    return round(sum(r["amount"] for r in rows if r["kind"] == kind), 2)
+
+
+def _by_category(rows: list[dict], kind: str, months: int) -> list[dict[str, Any]]:
+    """Per-category totals for one kind, biggest first, with share and monthly average."""
+    totals: dict[str, dict[str, float]] = {}
+    for r in rows:
+        if r["kind"] == kind:
+            entry = totals.setdefault(r["category"], {"amount": 0.0, "count": 0})
+            entry["amount"] += r["amount"]
+            entry["count"] += r["count"]
+    grand = sum(e["amount"] for e in totals.values()) or 1.0
+    result = [
+        {
+            "category": category,
+            "amount": round(e["amount"], 2),
+            "count": int(e["count"]),
+            "pct": round(e["amount"] / grand * 100, 1),
+            "monthly_average": round(e["amount"] / months, 2),
+        }
+        for category, e in totals.items()
+    ]
+    return sorted(result, key=lambda c: c["amount"], reverse=True)
+
+
+def period_breakdown(
+    db: Database,
+    start: date,
+    end: date,
+    categories: list[str] | None = None,
+) -> dict[str, Any]:
+    """Spending and income from start to end (inclusive), by month and by category.
+
+    categories, if given, keeps only those categories (expense or income) in
+    every figure. The comparison is the same number of days just before start.
+    """
+    if start > end:
+        raise ValueError("Start date must be on or before the end date")
+
+    def flows(s: date, e: date) -> list[dict]:
+        rows = db.money_flows(s, e)
+        return [r for r in rows if r["category"] in categories] if categories else rows
+
+    rows = flows(start, end)
+    months = _months_between(start, end)
+
+    per_month = {m: {"month": m, "spent": 0.0, "income": 0.0, "saved": 0.0} for m in months}
+    field = {"expense": "spent", "income": "income", "savings": "saved"}
+    for r in rows:
+        if r["month"] in per_month:
+            per_month[r["month"]][field[r["kind"]]] += r["amount"]
+    for m in per_month.values():
+        for key in ("spent", "income", "saved"):
+            m[key] = round(m[key], 2)
+
+    days = (end - start).days + 1
+    prev_end = start - timedelta(days=1)
+    prev_start = prev_end - timedelta(days=days - 1)
+    prev_rows = flows(prev_start, prev_end)
+
+    spent, income = _totals(rows, "expense"), _totals(rows, "income")
+    prev_spent = _totals(prev_rows, "expense")
+    return {
+        "period": {"start": start.isoformat(), "end": end.isoformat(), "days": days, "months": len(months)},
+        "categories": categories or [],
+        "spent": spent,
+        "income": income,
+        "net": round(income - spent, 2),
+        "saved_to_goals": _totals(rows, "savings"),
+        "monthly_average_spent": round(spent / len(months), 2),
+        "previous": {
+            "start": prev_start.isoformat(),
+            "end": prev_end.isoformat(),
+            "spent": prev_spent,
+            "income": _totals(prev_rows, "income"),
+        },
+        "change_pct": round((spent - prev_spent) / prev_spent * 100, 1) if prev_spent > 0 else None,
+        "months": list(per_month.values()),
+        "spending_by_category": _by_category(rows, "expense", len(months)),
+        "income_by_category": _by_category(rows, "income", len(months)),
     }
 
 

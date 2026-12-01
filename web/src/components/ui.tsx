@@ -1,8 +1,83 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { categoryMeta, type Tint } from "../categories";
 import { money, relativeDay } from "../format";
 import type { ActivityItem } from "../api";
+
+export interface BarItem {
+  key: string;
+  label: string;
+  /** A small second line under the label, such as the year. */
+  sub?: string;
+  value: number;
+  /** Text for screen readers and the hover tooltip. */
+  title: string;
+  highlight?: boolean;
+}
+
+/**
+ * The hero cards' bar chart. Each bar is a button. With more bars than fit
+ * (more than `fit`), the bars keep a readable width and the chart scrolls
+ * sideways, starting at the newest bar on the right.
+ */
+export function BarChart({
+  items,
+  onPick,
+  selected,
+  fit = 12,
+  capOutliers = false,
+  label,
+}: {
+  items: BarItem[];
+  onPick?: (key: string) => void;
+  selected?: string | null;
+  fit?: number;
+  /** Scale to everyday values so one huge bar (rent day) doesn't flatten the rest; it's drawn full height. */
+  capOutliers?: boolean;
+  label: string;
+}) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const scrolls = items.length > fit;
+  const values = items.map((i) => i.value);
+  let max = Math.max(...values, 1);
+  if (capOutliers) {
+    const busy = values.filter((v) => v > 0).sort((a, b) => a - b);
+    const typical = busy[Math.floor((busy.length - 1) / 2)] ?? 0; // median day with spending
+    if (typical > 0) max = Math.min(max, typical * 2.5);
+  }
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && scrolls) el.scrollLeft = el.scrollWidth;
+  }, [scrolls, items.length, items[items.length - 1]?.key]);
+
+  return (
+    <div ref={scroller} className={`bars-scroll ${scrolls ? "scrolls" : ""}`} role="group" aria-label={label}>
+      <div className={`bars ${items.length > 6 ? "bars-tight" : ""}`} style={scrolls ? { width: `${items.length * 34}px` } : undefined}>
+        {items.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            className={`bar-col ${selected === item.key ? "bar-selected" : ""}`}
+            onClick={() => onPick?.(item.key)}
+            disabled={!onPick}
+            title={item.title}
+            aria-label={item.title}
+          >
+            <span
+              className={`bar ${item.highlight ? "bar-today" : ""}`}
+              style={{ height: `${Math.min(100, Math.max(6, (item.value / max) * 100))}%` }}
+            />
+            <span className="bar-label">
+              {item.label}
+              {item.sub && <small>{item.sub}</small>}
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function Progress({ value, variant = "light" }: { value: number; variant?: "light" | "hero" }) {
   const width = Math.max(0, Math.min(100, value));

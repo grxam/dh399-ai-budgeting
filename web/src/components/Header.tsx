@@ -85,7 +85,8 @@ export function Header({ title, showMonth = true }: { title: string; showMonth?:
             <span>{monthName(month)}</span>
             <ChevronDown size={16} />
             <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month">
-              {recentMonths().map((m) => (
+              {/* A month opened from the Insights year view may be older than the list. */}
+              {(recentMonths().includes(month) ? recentMonths() : [...recentMonths(), month].sort().reverse()).map((m) => (
                 <option key={m} value={m}>
                   {monthLabel(m)}
                 </option>

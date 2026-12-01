@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronLeft, Pencil, PiggyBank, Search, SlidersHorizontal, X } from "lucide-react";
 import { api, type ActivityItem, type ActivityQuery, type ReceiptData } from "../api";
-import { EXPENSE_CATEGORIES, categoryMeta } from "../categories";
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, categoryMeta } from "../categories";
 import { money, monthName, parseDate } from "../format";
 import { useApi, useMonth } from "../hooks";
 import { Header } from "../components/Header";
@@ -20,6 +20,13 @@ interface Filters {
 }
 
 const NO_FILTERS: Filters = { category: null, kind: null, min: "", max: "" };
+
+/** Categories that make sense to filter by for a kind ("savings" covers goal top-ups and withdrawals). */
+function categoriesFor(kind: Filters["kind"]): string[] {
+  if (kind === "expense") return EXPENSE_CATEGORIES;
+  if (kind === "income") return [...INCOME_CATEGORIES, "savings"];
+  return [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES, "savings"];
+}
 
 function countFilters(f: Filters): number {
   return [f.category, f.kind, f.min.trim(), f.max.trim()].filter(Boolean).length;
@@ -205,24 +212,22 @@ function FilterSheet({ open, value, onClose, onApply }: { open: boolean; value: 
               role="radio"
               aria-checked={draft.kind === k}
               className={draft.kind === k ? "on" : ""}
-              onClick={() => setDraft({ ...draft, kind: k, category: k === "income" ? null : draft.category })}
+              onClick={() =>
+                setDraft({ ...draft, kind: k, category: draft.category && categoriesFor(k).includes(draft.category) ? draft.category : null })
+              }
             >
               {k === null ? "All" : k === "expense" ? "Expenses" : "Income"}
             </button>
           ))}
         </div>
 
-        {draft.kind !== "income" && (
-          <>
-            <span className="field-label">Category</span>
-            <CategoryPicker
-              value={draft.category ?? ""}
-              onChange={(category) => setDraft({ ...draft, category: category || null })}
-              options={EXPENSE_CATEGORIES}
-              allLabel="All"
-            />
-          </>
-        )}
+        <span className="field-label">Category</span>
+        <CategoryPicker
+          value={draft.category ?? ""}
+          onChange={(category) => setDraft({ ...draft, category: category || null })}
+          options={categoriesFor(draft.kind)}
+          allLabel="All"
+        />
 
         <span className="field-label">Amount</span>
         <div className="field-pair">

@@ -1,5 +1,6 @@
 import os
 import tempfile
+from datetime import date
 from typing import List, Literal, Optional, Dict, Any
 from fastapi import FastAPI, Depends, HTTPException, Query, status, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,8 +8,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from budget_ai.db.database import Database
 from budget_ai.budgets import budget_report
-from budget_ai.insights import notifications, spending_insights
-from budget_ai.models import CATEGORIES, Budget, Goal, Receipt, LineItem, Transaction
+from budget_ai.insights import notifications, period_breakdown, spending_insights
+from budget_ai.models import CATEGORIES, INCOME_CATEGORIES, Budget, Goal, Receipt, LineItem, Transaction
 from budget_ai.vision.agent import VisionAgent
 from budget_ai.reasoning.agent import ReasoningAgent
 from budget_ai.api.deps import get_db, get_client
@@ -135,18 +136,21 @@ def list_activity(
     kind: Optional[Literal["expense", "income", "savings"]] = None,
     min_amount: Optional[float] = Query(None, ge=0),
     max_amount: Optional[float] = Query(None, ge=0),
+    start: Optional[date] = None,
+    end: Optional[date] = None,
     db: Database = Depends(get_db),
 ):
     """Scanned receipts, manual transactions and goal top-ups together, newest first.
 
     q searches stores, descriptions, goal names and receipt line items; the
-    other parameters filter by category, kind and amount range.
+    other parameters filter by category, kind, amount range and dates
+    (start and end are inclusive; pass both as the same day for one day).
     """
-    if category is not None and category not in CATEGORIES and category not in ("income", "savings"):
+    if category is not None and category not in CATEGORIES and category not in INCOME_CATEGORIES and category != "savings":
         raise HTTPException(status_code=422, detail=f"Unknown category: {category!r}")
     items = db.list_activity(
         limit=limit, offset=offset, month=month, q=q, category=category,
-        kind=kind, min_amount=min_amount, max_amount=max_amount,
+        kind=kind, min_amount=min_amount, max_amount=max_amount, start=start, end=end,
     )
     return {"items": items, "limit": limit, "offset": offset}
 
@@ -172,6 +176,28 @@ def delete_transaction(txn_id: int, db: Database = Depends(get_db)):
 def get_insights(month: Optional[str] = MonthParam, db: Database = Depends(get_db)):
     """Month-to-date spending vs last month, last 7 days, and spending by category."""
     return spending_insights(db, month=month)
+
+@app.get("/api/breakdown")
+def get_breakdown(
+    start: date,
+    end: date,
+    category: List[str] = Query(default=[]),
+    db: Database = Depends(get_db),
+):
+    """Spending and income over any date range, by month and by category.
+
+    Repeat category to keep only those categories (expense or income).
+    """
+    known = set(CATEGORIES) | set(INCOME_CATEGORIES) | {"savings"}
+    unknown = [c for c in category if c not in known]
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unknown category: {unknown[0]!r}")
+    if (end - start).days > 366 * 5:
+        raise HTTPException(status_code=422, detail="Pick a range of five years or less")
+    try:
+        return period_breakdown(db, start, end, categories=category or None)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
 @app.get("/api/notifications")
 def get_notifications(month: Optional[str] = MonthParam, db: Database = Depends(get_db)):

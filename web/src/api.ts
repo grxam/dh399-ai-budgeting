@@ -55,8 +55,34 @@ export interface Insights {
   change_pct: number | null;
   difference: number;
   daily: { date: string; amount: number }[];
+  /** Every day of the period, the 1st through today (or the month's last day). */
+  days: { date: string; amount: number }[];
   last_7_days_total: number;
   by_category: { category: string; amount: number }[];
+}
+
+export interface CategoryTotal {
+  category: string;
+  amount: number;
+  count: number;
+  /** Share of this kind's total in the period, 0–100. */
+  pct: number;
+  monthly_average: number;
+}
+
+export interface Breakdown {
+  period: { start: string; end: string; days: number; months: number };
+  categories: string[];
+  spent: number;
+  income: number;
+  net: number;
+  saved_to_goals: number;
+  monthly_average_spent: number;
+  previous: { start: string; end: string; spent: number; income: number };
+  change_pct: number | null;
+  months: { month: string; spent: number; income: number; saved: number }[];
+  spending_by_category: CategoryTotal[];
+  income_by_category: CategoryTotal[];
 }
 
 export type Notification =
@@ -98,6 +124,9 @@ export interface ActivityQuery {
   kind?: "expense" | "income" | "savings";
   minAmount?: number;
   maxAmount?: number;
+  /** Inclusive YYYY-MM-DD dates; the same day for both gives one day. */
+  start?: string;
+  end?: string;
 }
 
 export interface ChatMessage {
@@ -154,6 +183,11 @@ const monthQuery = (month?: string) => (month ? `month=${month}` : "");
 export const api = {
   report: (month?: string) => request<Report>(`/report?${monthQuery(month)}`),
   insights: (month?: string) => request<Insights>(`/insights?${monthQuery(month)}`),
+  breakdown: (start: string, end: string, categories: string[] = []) => {
+    const params = new URLSearchParams({ start, end });
+    for (const c of categories) params.append("category", c);
+    return request<Breakdown>(`/breakdown?${params}`);
+  },
   notifications: (month?: string) => request<Notification[]>(`/notifications?${monthQuery(month)}`),
   activity: (opts: ActivityQuery = {}) => {
     const params = new URLSearchParams({ limit: String(opts.limit ?? 20), offset: String(opts.offset ?? 0) });
@@ -163,6 +197,8 @@ export const api = {
     if (opts.kind) params.set("kind", opts.kind);
     if (opts.minAmount !== undefined) params.set("min_amount", String(opts.minAmount));
     if (opts.maxAmount !== undefined) params.set("max_amount", String(opts.maxAmount));
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
     return request<{ items: ActivityItem[] }>(`/activity?${params}`);
   },
 
