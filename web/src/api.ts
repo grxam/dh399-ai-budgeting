@@ -37,9 +37,10 @@ export interface Report {
 }
 
 export interface ActivityItem {
-  source: "receipt" | "manual";
+  source: "receipt" | "manual" | "goal";
   id: number;
-  kind: "expense" | "income";
+  /** "savings" is money added to a goal: set aside, not spent. */
+  kind: "expense" | "income" | "savings";
   title: string | null;
   category: string;
   amount: number;
@@ -94,7 +95,7 @@ export interface ActivityQuery {
   offset?: number;
   q?: string;
   category?: string;
-  kind?: "expense" | "income";
+  kind?: "expense" | "income" | "savings";
   minAmount?: number;
   maxAmount?: number;
 }
@@ -173,6 +174,7 @@ export const api = {
   contribute: (id: number, amount: number) =>
     request<void>(`/goals/${id}/contribute`, json("POST", { amount })),
   deleteGoal: (id: number) => request<void>(`/goals/${id}`, { method: "DELETE" }),
+  deleteContribution: (id: number) => request<void>(`/goal-contributions/${id}`, { method: "DELETE" }),
 
   extractReceipt: (file: File) => {
     const form = new FormData();

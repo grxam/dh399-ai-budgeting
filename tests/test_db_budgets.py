@@ -60,6 +60,55 @@ def test_contribute_negative_amount(db: Database):
     with pytest.raises(ValueError, match="Amount must be greater than zero"):
         db.contribute_to_goal(goal_id, -10.0)
 
+def test_contribution_shows_in_activity_but_not_spending(db: Database):
+    """A goal top-up is listed as savings activity and never counts as spending."""
+    goal_id = db.add_goal(Goal(name="Holiday", target_amount=1000.0))
+    db.contribute_to_goal(goal_id, 50.0, on=date(2026, 12, 1))
+
+    items = db.list_activity(month="2026-12")
+    assert len(items) == 1
+    assert items[0]["source"] == "goal"
+    assert items[0]["kind"] == "savings"
+    assert items[0]["category"] == "savings"
+    assert items[0]["title"] == "Holiday"
+    assert items[0]["amount"] == 50.0
+    assert items[0]["date"] == "2026-12-01"
+
+    assert db.list_activity(kind="expense") == []
+    assert db.list_activity(q="holi")[0]["source"] == "goal"
+    assert db.spending_by_category_for_month("2026-12") == {}
+
+def test_new_contribution_lists_above_same_day_receipts(db: Database):
+    """A top-up made after several same-day receipts is the newest activity."""
+    day = date(2026, 12, 1)
+    for i in range(3):
+        db.save_receipt(Receipt(merchant=f"Shop {i}", purchase_date=day, total=10.0))
+    # Saved earlier in the day (the test runs too fast for distinct times).
+    db.conn.execute("UPDATE receipts SET created_at = '2026-12-01 09:00:00.000'")
+    goal_id = db.add_goal(Goal(name="Holiday", target_amount=1000.0))
+    db.contribute_to_goal(goal_id, 50.0, on=day)
+
+    assert db.list_activity(limit=1)[0]["source"] == "goal"
+
+def test_undo_contribution(db: Database):
+    """Undoing a top-up removes it and takes the amount back off the goal."""
+    goal_id = db.add_goal(Goal(name="Holiday", target_amount=1000.0, saved_amount=10.0))
+    contribution_id = db.contribute_to_goal(goal_id, 50.0)
+
+    assert db.delete_goal_contribution(contribution_id) is True
+    assert db.list_goals()[0]["saved_amount"] == 10.0
+    assert db.list_activity() == []
+    assert db.delete_goal_contribution(contribution_id) is False
+
+def test_contribution_kept_after_goal_deleted(db: Database):
+    """Deleting a goal keeps its top-up history, and undoing one then is harmless."""
+    goal_id = db.add_goal(Goal(name="Holiday", target_amount=1000.0))
+    contribution_id = db.contribute_to_goal(goal_id, 50.0)
+    db.delete_goal(goal_id)
+
+    assert db.list_activity()[0]["title"] == "Holiday"
+    assert db.delete_goal_contribution(contribution_id) is True
+
 def test_spending_by_month_filtering(db: Database):
     """Test month filtering and exclusion of NULL dates."""
     # 2026-03

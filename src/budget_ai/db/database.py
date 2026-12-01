@@ -84,9 +84,24 @@ class Database:
                 txn_date TEXT NOT NULL
             )
         """)
+        # Each "add money" to a goal, so top-ups show up in activity. The goal's
+        # name is copied in so the history still reads well if it's deleted.
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS goal_contributions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                goal_id INTEGER NOT NULL,
+                goal_name TEXT NOT NULL,
+                amount REAL NOT NULL,
+                contributed_on TEXT NOT NULL
+            )
+        """)
         # Columns added after the first release; older databases lack them.
         self._add_column_if_missing("goals", "description", "TEXT")
         self._add_column_if_missing("goals", "icon", "TEXT")
+        # When each row was saved, so same-day activity from different tables
+        # lists newest first. Rows saved before this column existed have NULL.
+        for table in ("receipts", "transactions", "goal_contributions"):
+            self._add_column_if_missing(table, "created_at", "TEXT")
         self.conn.commit()
 
     def _add_column_if_missing(self, table: str, column: str, col_type: str) -> None:
@@ -99,8 +114,8 @@ class Database:
         with self.conn:
             cursor = self.conn.cursor()
             cursor.execute(
-                """INSERT INTO receipts (merchant, purchase_date, currency, subtotal, tax, total, category, confidence) 
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO receipts (merchant, purchase_date, currency, subtotal, tax, total, category, confidence, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'))""",
                 (receipt.merchant, receipt.purchase_date.isoformat() if receipt.purchase_date else None,
                  receipt.currency, receipt.subtotal, receipt.tax, receipt.total, receipt.category, receipt.confidence)
             )
@@ -169,21 +184,46 @@ class Database:
             "FROM goals ORDER BY id")
         return [dict(row) for row in cursor.fetchall()]
 
-    def contribute_to_goal(self, goal_id: int, amount: float) -> None:
-        """Add amount to a goal's saved_amount. Raise ValueError if goal doesn't exist or amount <= 0."""
+    def contribute_to_goal(self, goal_id: int, amount: float, on: date | None = None) -> int:
+        """Add amount to a goal's saved_amount and log it as a top-up.
+
+        Return the top-up's ID. Raise ValueError if the goal doesn't exist or
+        amount <= 0.
+        """
         if amount <= 0:
             raise ValueError("Amount must be greater than zero")
-        
-        cursor = self.conn.cursor()
-        cursor.execute("SELECT id FROM goals WHERE id = ?", (goal_id,))
-        if not cursor.fetchone():
+
+        row = self.conn.execute("SELECT name FROM goals WHERE id = ?", (goal_id,)).fetchone()
+        if not row:
             raise ValueError(f"Goal with ID {goal_id} does not exist")
-        
+
         with self.conn:
             self.conn.execute(
                 "UPDATE goals SET saved_amount = saved_amount + ? WHERE id = ?",
                 (amount, goal_id)
             )
+            cursor = self.conn.execute(
+                "INSERT INTO goal_contributions (goal_id, goal_name, amount, contributed_on, created_at) "
+                "VALUES (?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'))",
+                (goal_id, row["name"], amount, (on or date.today()).isoformat()),
+            )
+        return cursor.lastrowid
+
+    def delete_goal_contribution(self, contribution_id: int) -> bool:
+        """Undo a goal top-up: remove it and take the amount back off the goal
+        (never below zero) if the goal still exists. Return False if it didn't exist."""
+        row = self.conn.execute(
+            "SELECT goal_id, amount FROM goal_contributions WHERE id = ?", (contribution_id,)
+        ).fetchone()
+        if not row:
+            return False
+        with self.conn:
+            self.conn.execute(
+                "UPDATE goals SET saved_amount = MAX(saved_amount - ?, 0) WHERE id = ?",
+                (row["amount"], row["goal_id"]),
+            )
+            self.conn.execute("DELETE FROM goal_contributions WHERE id = ?", (contribution_id,))
+        return True
 
     def delete_goal(self, goal_id: int) -> None:
         """Delete a goal by ID."""
@@ -264,8 +304,8 @@ class Database:
         """Save a manual expense or income and return its ID."""
         with self.conn:
             cursor = self.conn.execute(
-                "INSERT INTO transactions (kind, amount, category, description, txn_date) "
-                "VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO transactions (kind, amount, category, description, txn_date, created_at) "
+                "VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'))",
                 (txn.kind, txn.amount, txn.category, txn.description, txn.txn_date.isoformat()),
             )
         return cursor.lastrowid
@@ -297,10 +337,12 @@ class Database:
         min_amount: float | None = None,
         max_amount: float | None = None,
     ) -> list[dict]:
-        """Receipts and manual transactions together, newest first.
+        """Receipts, manual transactions and goal top-ups together, newest first.
 
-        Each row has source ("receipt" or "manual"), id, kind ("expense" or
-        "income"), title, category, amount (always positive) and date.
+        Each row has source ("receipt", "manual" or "goal"), id, kind
+        ("expense", "income" or "savings"), title, category, amount (always
+        positive) and date. Goal top-ups have category "savings"; they are
+        money set aside, not spending, so budgets never count them.
 
         q searches the store or description and, for receipts, the line
         items (case-insensitive). The other arguments filter exactly; all
@@ -309,12 +351,15 @@ class Database:
         query = (
             "SELECT source, id, kind, title, category, amount, date FROM ("
             "SELECT 'receipt' AS source, id, 'expense' AS kind, merchant AS title, category, "
-            "total AS amount, purchase_date AS date, "
+            "total AS amount, purchase_date AS date, created_at, "
             "(SELECT group_concat(description, ' ') FROM line_items WHERE receipt_id = receipts.id) "
             "AS items_text FROM receipts "
             "UNION ALL "
             "SELECT 'manual' AS source, id, kind, description AS title, category, "
-            "amount, txn_date AS date, NULL AS items_text FROM transactions"
+            "amount, txn_date AS date, created_at, NULL AS items_text FROM transactions "
+            "UNION ALL "
+            "SELECT 'goal' AS source, id, 'savings' AS kind, goal_name AS title, 'savings' AS category, "
+            "amount, contributed_on AS date, created_at, NULL AS items_text FROM goal_contributions"
             ")"
         )
         where: list[str] = []
@@ -342,7 +387,12 @@ class Database:
             params.append(max_amount)
         if where:
             query += " WHERE " + " AND ".join(where)
-        query += " ORDER BY date IS NULL, date DESC, id DESC LIMIT ? OFFSET ?"
+        # Same-day rows: most recently saved first; older rows without a
+        # created_at fall back to id order after them.
+        query += (
+            " ORDER BY date IS NULL, date DESC, created_at IS NULL, created_at DESC, id DESC"
+            " LIMIT ? OFFSET ?"
+        )
         params.extend([limit, offset])
         return [dict(row) for row in self.conn.execute(query, params).fetchall()]
 

@@ -7,6 +7,7 @@ import {
   GraduationCap,
   HeartPulse,
   House,
+  PiggyBank,
   ReceiptText,
   ShoppingBag,
   ShoppingBasket,
@@ -37,10 +38,12 @@ export const CATEGORY_META: Record<string, CategoryMeta> = {
 };
 
 const INCOME: CategoryMeta = { label: "Income", Icon: ArrowUpDown, tint: "green" };
+const SAVINGS: CategoryMeta = { label: "Savings goal", Icon: PiggyBank, tint: "green" };
 
 export const EXPENSE_CATEGORIES = Object.keys(CATEGORY_META);
 
 export function categoryMeta(key: string): CategoryMeta {
   if (key === "income") return INCOME;
+  if (key === "savings") return SAVINGS;
   return CATEGORY_META[key] ?? CATEGORY_META.other;
 }

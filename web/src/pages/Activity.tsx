@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, Pencil, Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronLeft, Pencil, PiggyBank, Search, SlidersHorizontal, X } from "lucide-react";
 import { api, type ActivityItem, type ActivityQuery, type ReceiptData } from "../api";
 import { EXPENSE_CATEGORIES, categoryMeta } from "../categories";
 import { money, monthName, parseDate } from "../format";
@@ -284,10 +284,14 @@ function DetailSheet({ item, onClose, onChanged }: { item: ActivityItem | null; 
   };
 
   const remove = async () => {
-    const what = item.source === "receipt" ? "receipt and its items" : item.kind;
-    if (!confirm(`Delete this ${what}? This can't be undone.`)) return;
+    const question =
+      item.source === "goal"
+        ? `Undo this top-up? ${money(item.amount, true)} will come off “${item.title}”.`
+        : `Delete this ${item.source === "receipt" ? "receipt and its items" : item.kind}? This can't be undone.`;
+    if (!confirm(question)) return;
     try {
       if (item.source === "receipt") await api.deleteReceipt(item.id);
+      else if (item.source === "goal") await api.deleteContribution(item.id);
       else await api.deleteTransaction(item.id);
       setError(undefined);
       onChanged();
@@ -296,12 +300,13 @@ function DetailSheet({ item, onClose, onChanged }: { item: ActivityItem | null; 
     }
   };
 
-  if (editing) {
+  if (editing && item.kind !== "savings") {
+    const kind = item.kind;
     return (
       <Sheet open onClose={onClose} title={item.source === "receipt" ? "Edit receipt" : `Edit ${item.kind}`}>
         {item.source === "manual" ? (
           <TransactionForm
-            initial={{ kind: item.kind, amount: item.amount, description: item.title, category: item.category, date: item.date }}
+            initial={{ kind, amount: item.amount, description: item.title, category: item.category, date: item.date }}
             submitLabel={() => "Save changes"}
             onSubmit={async (txn) => {
               await api.updateTransaction(item.id, txn);
@@ -340,14 +345,20 @@ function DetailSheet({ item, onClose, onChanged }: { item: ActivityItem | null; 
         <dt>Date</dt>
         <dd>{item.date ? parseDate(item.date).toLocaleDateString("en-US", { weekday: "short", month: "long", day: "numeric", year: "numeric" }) : "Not on the receipt"}</dd>
         <dt>Added by</dt>
-        <dd>{item.source === "receipt" ? "Scanned receipt" : "Entered by hand"}</dd>
+        <dd>{item.source === "receipt" ? "Scanned receipt" : item.source === "goal" ? "Added to a goal" : "Entered by hand"}</dd>
       </dl>
       {error && <p className="error-text">{error}</p>}
-      <button className="primary-button" onClick={startEdit} disabled={loadingReceipt}>
-        <Pencil size={18} /> {loadingReceipt ? "Loading…" : "Edit"}
-      </button>
+      {item.source === "goal" ? (
+        <Link to="/goals" className="primary-button">
+          <PiggyBank size={18} /> View goals
+        </Link>
+      ) : (
+        <button className="primary-button" onClick={startEdit} disabled={loadingReceipt}>
+          <Pencil size={18} /> {loadingReceipt ? "Loading…" : "Edit"}
+        </button>
+      )}
       <button className="danger-link" onClick={remove}>
-        Delete
+        {item.source === "goal" ? "Undo top-up" : "Delete"}
       </button>
     </Sheet>
   );

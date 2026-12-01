@@ -132,17 +132,17 @@ def list_activity(
     month: Optional[str] = MonthParam,
     q: Optional[str] = Query(None, max_length=100),
     category: Optional[str] = None,
-    kind: Optional[Literal["expense", "income"]] = None,
+    kind: Optional[Literal["expense", "income", "savings"]] = None,
     min_amount: Optional[float] = Query(None, ge=0),
     max_amount: Optional[float] = Query(None, ge=0),
     db: Database = Depends(get_db),
 ):
-    """Scanned receipts and manual transactions together, newest first.
+    """Scanned receipts, manual transactions and goal top-ups together, newest first.
 
-    q searches stores, descriptions and receipt line items; the other
-    parameters filter by category, kind and amount range.
+    q searches stores, descriptions, goal names and receipt line items; the
+    other parameters filter by category, kind and amount range.
     """
-    if category is not None and category not in CATEGORIES and category != "income":
+    if category is not None and category not in CATEGORIES and category not in ("income", "savings"):
         raise HTTPException(status_code=422, detail=f"Unknown category: {category!r}")
     items = db.list_activity(
         limit=limit, offset=offset, month=month, q=q, category=category,
@@ -265,14 +265,21 @@ def add_goal(goal_data: GoalCreate, db: Database = Depends(get_db)):
 @app.post("/api/goals/{goal_id}/contribute")
 def contribute_to_goal(goal_id: int, goal_data: GoalContribute, db: Database = Depends(get_db)):
     try:
-        db.contribute_to_goal(goal_id, goal_data.amount)
-        return {"status": "success"}
+        contribution_id = db.contribute_to_goal(goal_id, goal_data.amount)
+        return {"status": "success", "id": contribution_id}
     except ValueError as e:
         if "does not exist" in str(e).lower():
             raise HTTPException(status_code=404, detail=str(e))
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Error contributing to goal: {str(e)}")
+
+@app.delete("/api/goal-contributions/{contribution_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_goal_contribution(contribution_id: int, db: Database = Depends(get_db)):
+    """Undo a goal top-up; the goal's saved amount goes back down."""
+    if not db.delete_goal_contribution(contribution_id):
+        raise HTTPException(status_code=404, detail="Top-up not found")
+    return None
 
 @app.delete("/api/goals/{goal_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_goal(goal_id: int, db: Database = Depends(get_db)):
