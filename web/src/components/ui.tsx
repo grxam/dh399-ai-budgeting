@@ -157,7 +157,16 @@ export function Empty({ title, body, action }: { title: string; body: string; ac
   );
 }
 
-export function ActivityRow({ item, onClick }: { item: ActivityItem; onClick?: () => void }) {
+export function ActivityRow({
+  item,
+  onClick,
+  showDate = true,
+}: {
+  item: ActivityItem;
+  onClick?: () => void;
+  /** Off when the row sits under a day heading that already says the date. */
+  showDate?: boolean;
+}) {
   const meta = categoryMeta(item.category);
   const income = item.kind === "income";
   const content = (
@@ -166,7 +175,7 @@ export function ActivityRow({ item, onClick }: { item: ActivityItem; onClick?: (
       <span className="row-main">
         <span className="row-title">{item.title || meta.label}</span>
         <span className="row-sub">
-          {meta.label} · {relativeDay(item.date)}
+          {showDate ? `${meta.label} · ${relativeDay(item.date)}` : meta.label}
         </span>
       </span>
       <span className={`row-amount ${income ? "positive" : ""}`}>

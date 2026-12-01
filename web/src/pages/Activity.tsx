@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { ChevronLeft, Pencil, PiggyBank, Search, SlidersHorizontal, X } from "lucide-react";
 import { api, type ActivityItem, type ActivityQuery, type ReceiptData } from "../api";
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, categoryMeta } from "../categories";
-import { money, monthName, parseDate } from "../format";
+import { money, monthName, parseDate, relativeDay } from "../format";
 import { useApi, useMonth } from "../hooks";
 import { Header } from "../components/Header";
 import { ReceiptForm } from "../components/ReceiptForm";
@@ -20,6 +20,48 @@ interface Filters {
 }
 
 const NO_FILTERS: Filters = { category: null, kind: null, min: "", max: "" };
+
+interface DayGroup {
+  date: string | null;
+  heading: string;
+  /** Total spent that day (income and goal top-ups left out). */
+  spent: number;
+  items: ActivityItem[];
+}
+
+/**
+ * Split the list (already newest first) into one group per day, headed
+ * "Today", "Yesterday" or the date. Entries with no date (a receipt that
+ * didn't show one) come last under "No date".
+ */
+function groupByDay(items: ActivityItem[]): DayGroup[] {
+  const groups: DayGroup[] = [];
+  const thisYear = new Date().getFullYear();
+  for (const item of items) {
+    let group = groups[groups.length - 1];
+    if (!group || group.date !== item.date) {
+      let heading = "No date";
+      if (item.date) {
+        const rel = relativeDay(item.date);
+        const d = parseDate(item.date);
+        heading =
+          rel === "Today" || rel === "Yesterday"
+            ? rel
+            : d.toLocaleDateString("en-US", {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+                ...(d.getFullYear() === thisYear ? {} : { year: "numeric" }),
+              });
+      }
+      group = { date: item.date, heading, spent: 0, items: [] };
+      groups.push(group);
+    }
+    group.items.push(item);
+    if (item.kind === "expense") group.spent += item.amount;
+  }
+  return groups;
+}
 
 /** Categories that make sense to filter by for a kind ("savings" covers goal top-ups and withdrawals). */
 function categoriesFor(kind: Filters["kind"]): string[] {
@@ -162,11 +204,19 @@ export default function Activity() {
               <strong>−{money(spent, true)}</strong>
             </div>
           </div>
-          <div className="activity-list">
-            {items.map((item) => (
-              <ActivityRow key={`${item.source}-${item.id}`} item={item} onClick={() => setSelected(item)} />
-            ))}
-          </div>
+          {groupByDay(items).map((group) => (
+            <section key={group.date ?? "none"} className="day-group" aria-label={group.heading}>
+              <div className="day-head">
+                <h3>{group.heading}</h3>
+                {group.spent > 0 && <span>−{money(group.spent, true)}</span>}
+              </div>
+              <div className="activity-list">
+                {group.items.map((item) => (
+                  <ActivityRow key={`${item.source}-${item.id}`} item={item} showDate={false} onClick={() => setSelected(item)} />
+                ))}
+              </div>
+            </section>
+          ))}
           {items.length === LIMIT && <p className="muted small center">Showing the first {LIMIT}. Narrow your search to see more.</p>}
         </>
       )}
