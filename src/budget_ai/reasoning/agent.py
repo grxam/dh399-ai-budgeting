@@ -37,6 +37,20 @@ CHAT_PROMPT = (
 # How many recent chat messages are sent to the model, to stay within its context window.
 CHAT_HISTORY_LIMIT = 10
 
+# Local models often run with a 4k context, and thinking models spend part of it
+# on reasoning, so the data sent with each question is kept small.
+RECENT_ITEMS = 15
+
+
+def _slim_receipt(r: dict) -> dict:
+    return {"merchant": r.get("merchant"), "date": r.get("purchase_date"),
+            "total": r.get("total"), "category": r.get("category")}
+
+
+def _slim_activity(a: dict) -> dict:
+    return {"date": a.get("date"), "title": a.get("title"), "kind": a.get("kind"),
+            "category": a.get("category"), "amount": a.get("amount")}
+
 
 def clean_reply(text: str) -> str:
     """Remove reasoning blocks some local models emit, and markdown bold markers."""
@@ -57,7 +71,7 @@ class ReasoningAgent:
         """Builds a dictionary of the user's spending summary and recent receipts."""
         return {
             "spending_by_category": self.db.spending_by_category(),
-            "recent_receipts": self.db.recent_receipts(limit=50),
+            "recent_receipts": [_slim_receipt(r) for r in self.db.recent_receipts(limit=RECENT_ITEMS)],
             "budget_report": budget_report(self.db)
         }
 
@@ -70,15 +84,17 @@ class ReasoningAgent:
         today = today or date.today()
         month = month or current_month(today)
         month_activity = self.db.list_activity(month=month, limit=500)
+        insights = spending_insights(self.db, month=month, today=today)
+        insights.pop("days", None)  # per-day bars for the chart; too long for the prompt
         return {
             "today": today.isoformat(),
             "month": month,
             "budget_report": budget_report(self.db, month=month, today=today),
-            "insights": spending_insights(self.db, month=month, today=today),
+            "insights": insights,
             "income_this_month": round(
                 sum(a["amount"] for a in month_activity if a["kind"] == "income"), 2
             ),
-            "recent_activity": self.db.list_activity(limit=50),
+            "recent_activity": [_slim_activity(a) for a in self.db.list_activity(limit=RECENT_ITEMS)],
         }
 
     def chat(self, messages: list[dict], month: str | None = None) -> str:
