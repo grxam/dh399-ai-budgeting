@@ -1,7 +1,18 @@
 # stashflow web app
 
 Mobile-first React + Vite frontend for the budget API, built from the team's Figma frames
-(Overview, Budgets, Insights, Goals) plus a Receipt screen in the same style.
+(Overview, Budgets, Insights, Goals) plus Receipt, Activity and Ask screens in the same style.
+
+- **Overview** – the month at a glance: spending, budgets and goals.
+  (Budget and goal alerts sit behind the bell in the header on every screen.)
+- **Budgets** – monthly limits per category and how much is left.
+- **Receipt** – scan a receipt (or type one in), check the result, then save it; add manual
+  expenses and income.
+- **Insights** – this month vs. last, spending by category, breakdowns over custom periods
+  (including income categories), and a short AI tip.
+- **Goals** – savings goals; add money to a goal or take it out.
+- **Activity** – every entry grouped by day, with search, filters and editing.
+- **Ask** – chat with stashflow about your own spending.
 
 ## Run it
 
@@ -35,13 +46,14 @@ The Vite dev server forwards `/api` to the API, so no CORS setup is needed. To p
 API somewhere else, set `API_URL` before `npm run dev` (for example
 `$env:API_URL = "http://192.168.1.20:8000"`).
 
-Scanning a receipt and the AI tip on Insights call the local model server from `.env`
-(`OPENAI_BASE_URL`). A scan can take a couple of minutes on a local model.
+Scanning a receipt, the AI tip on Insights and the Ask chat call the local model server from
+`.env` (`OPENAI_BASE_URL`). A scan can take a couple of minutes on a local model.
 
 ## Demo data
 
 To show the app without your real spending, create a demo database that looks like the
-Figma frames. Its dates follow the current day, so it always shows "this month":
+Figma frames. Its dates follow the current day, so it always shows "this month", with about
+two years of history behind it for the longer Insights periods:
 
 ```powershell
 .venv\Scripts\Activate.ps1
@@ -90,6 +102,7 @@ Use the IP address rather than the device name: the Vite dev server rejects unkn
 | `src/api.ts` | Typed calls to every API endpoint the app uses |
 | `src/categories.ts` | Friendly names, icons and colours for the backend's category keys (`housing` → Rent, `utilities` → Bills, `dining` → Dining out) |
 | `src/hooks.ts` | Selected month (shared by every screen) and the `useApi` loading hook |
-| `src/components/` | Header with month picker and notifications, bottom nav, shared UI pieces |
-| `src/pages/` | One file per screen, plus `Activity.tsx` for "See all" |
+| `src/format.ts` | Money and date formatting |
+| `src/components/` | Header with month picker and notifications, bottom nav, receipt and transaction forms, period breakdown chart, shared UI pieces |
+| `src/pages/` | One file per screen: Overview, Budgets, Receipt, Insights, Goals, Activity ("See all") and Ask |
 | `src/styles.css` | All styles; colours at the top match the Figma frames |
